@@ -1,8 +1,14 @@
-# PreHypo: Indexing-Time Structure Preservation for Page-Grounded Financial QA
+# PreHypo: Financial Document Question Answering with Two Types of Hypothetical Questions and a Preconstructed Chunk Graph
+
+**PreHypo: 두 유형의 가상질문과 사전에 구성한 청크 그래프를 활용한 금융 문서 질의응답**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+![ACK 2026](https://img.shields.io/badge/KIPS%20ACK%202026-Best%20Paper%20Award%20(%EC%9A%B0%EC%88%98%EB%85%BC%EB%AC%B8%EC%83%81)-blue)
 
-Reference implementation of **PreHypo**, a GraphRAG framework whose entire advantage on FinanceBench comes from indexing-time structure preservation. The query path is a thin two-stage hybrid retrieve over a graph built once offline — no agent loop, no reflection, no refinement.
+- **Venue**: Annual Conference of Korea Information Processing Society (KIPS ACK 2026), Nov. 5–7, 2026, Sejong University — **Best Paper Award (우수논문상)**
+- **Authors**: Yeun Woo Sung (성연우), GiYong Kim (김기용), Chanwoo Kim (김찬우) — Korea University (고려대학교)
+
+Reference implementation of **PreHypo**, a GraphRAG framework for financial document QA whose advantage on FinanceBench comes from indexing-time structure preservation, dual hypothetical questions ($Q^-$ / $Q^+$), and a preconstructed chunk graph. The query path is a thin two-stage hybrid retrieve over a graph built once offline — no agent loop, no reflection, no refinement.
 
 ---
 
@@ -10,27 +16,46 @@ Reference implementation of **PreHypo**, a GraphRAG framework whose entire advan
 
 Four indexing-time designs, evaluated on [FinanceBench](https://github.com/patronus-ai/financebench):
 
-1. **Topology-Preserving VLM OCR** — financial tables rendered as Markdown so row-column structure survives into the LLM context.
-2. **Adaptive Context-Aware Chunking** — page-cluster boundaries respected, with a rolling header (anchor + milestone summaries + prev-group summary) attached to each chunk embedding.
-3. **Predictive Knowledge Mapping** — every chunk receives dual hypothetical-query annotations ($Q^-$ for self-contained facts, $Q^+$ for outgoing dependencies), indexed separately.
-4. **Rank-Based HOP Edges Pre-Built Offline** — chunk-to-chunk semantic edges are computed once via a cross-encoder reranker; the query path never expands the graph.
+1. **Topology-Preserving VLM OCR** — financial tables rendered as Markdown and converted to structured natural-language statements per page group.
+2. **Adaptive Context-Aware Chunking** — page-cluster boundaries respected, with a rolling header (first-group anchor + up to 3 preceding group summaries) provided during hypothetical-question generation.
+3. **Predictive Knowledge Mapping** — every chunk receives dual hypothetical-query annotations ($Q^-$ for self-contained facts, $Q^+$ for cross-chunk dependencies), indexed in separate channels.
+4. **Rank-Based HOP Edges Pre-Built Offline** — chunk-to-chunk semantic edges are computed once via a cross-encoder reranker (`s(i, j) = R(concat(Q_i^+), text(c_j)) >= 0.4`, up to 5 outgoing links); the query path never expands the graph dynamically.
 
-The query path is deliberately thin: two-stage hybrid retrieve (Q⁻/body, then Q⁺ expansion), rerank with top-up, deterministic 1-hop traversal over the pre-built NEXT/HOP edges, and a single LLM synthesis call with inline citations.
+The query path is deliberately thin: two-stage hybrid retrieve ($Q^-$ / body with conditional $Q^+$ / $Q^-$ expansion), rerank, deterministic 1-hop traversal over the pre-built `NEXT`/`HOP` edges, and a single LLM synthesis call (up to 8 chunks) with inline citations and abstention when evidence is insufficient.
 
 ---
 
-## Main Results (FinanceBench, n=150, 5-fold mean ± std)
+## Main Results (ACK 2026 — FinanceBench, n=150, 5-fold mean ± SD)
 
-| System | Judge ↑ | J\|Att ↑ | Halluc ↓ | H\|Att ↓ | **PgM ↑** | Att | Lat (s) |
-|---|---|---|---|---|---|---|---|
-| **PreHypo (ours)** | **0.32 ± 0.11** | **0.57 ± 0.09** | 0.17 ± 0.04 | 0.31 ± 0.08 | **0.19 ± 0.07** | 0.55 ± 0.10 | 6.81 |
-| MS-GraphRAG | 0.19 ± 0.10 | 0.23 ± 0.10 | 0.32 ± 0.05 | 0.40 ± 0.11 | 0.03 ± 0.04 | 0.80 ± 0.08 | 26.4 |
-| HopRAG | 0.19 ± 0.05 | 0.39 ± 0.05 | 0.13 ± 0.06 | 0.26 ± 0.04 | 0.04 ± 0.04 | 0.50 ± 0.11 | 163.2 |
-| Naive | 0.05 ± 0.04 | 0.10 ± 0.05 | 0.04 ± 0.04 | 0.06 ± 0.04 | 0.00 ± 0.00 | 0.59 ± 0.08 | 2.1 |
+Seed `42`, 5 folds of 30 queries each.
 
-`J|Att` / `H|Att` are conditional metrics over attempted queries (substantive response, not abstention). DocM (gold document in retrieved set) is ≥ 0.89 for all four systems — PreHypo/HopRAG 0.99, MS-GraphRAG 0.95, Naive 0.89 — and is omitted from the table.
+### Table 1: Overall System Comparison
 
-Generator: Qwen3-4B-Instruct-2507 across every system. The defensible win is **PgM 0.19 — the largest gap relative to fold variance (vs. ≤ 0.04 for every baseline)**; the absolute level is low, since most correct answers are synthesized across sibling pages rather than from the single gold page. The Judge gap (13pp) overlaps with baselines per fold but is resolved under query-level paired bootstrap with Bonferroni correction (all three baseline pairings above zero). Naive's nominally low Halluc reflects an answered set of which only ~10% are correct, not faithfulness.
+| System | J ↑ (Correct / 150) | J\|Att ↑ | H ↓ | H\|Att ↓ | Att | PgM ↑ |
+|---|---|---|---|---|---|---|
+| **PreHypo** | **0.32 ± 0.07** (48) | **0.59 ± 0.12** | 0.17 ± 0.08 | 0.30 ± 0.14 | 0.55 ± 0.04 | **0.19 ± 0.07** |
+| HopRAG | 0.19 ± 0.06 (29) | 0.38 ± 0.10 | 0.13 ± 0.04 | 0.26 ± 0.13 | 0.50 ± 0.06 | 0.04 ± 0.04 |
+| MS-GraphRAG | 0.19 ± 0.05 (28) | 0.24 ± 0.07 | 0.32 ± 0.06 | 0.40 ± 0.08 | 0.80 ± 0.05 | 0.03 ± 0.04 |
+| Naive RAG | 0.05 ± 0.02 (8) | 0.09 ± 0.02 | **0.04 ± 0.01** | **0.07 ± 0.02** | 0.59 ± 0.08 | 0.00 ± 0.00 |
+
+### Table 2: Retrieval Configuration Comparison (PreHypo)
+
+| Retrieval Configuration | J ↑ (Correct / 150) | H ↓ | Att |
+|---|---|---|---|
+| **PreHypo (Full)** | **0.32 ± 0.07** (48) | 0.17 ± 0.08 | 0.55 ± 0.04 |
+| $Q^-$-only | 0.30 ± 0.07 (45) | 0.17 ± 0.06 | 0.55 ± 0.09 |
+| $Q^+$-only | 0.22 ± 0.06 (33) | **0.13 ± 0.04** | 0.44 ± 0.09 |
+
+`J|Att` / `H|Att` are conditional metrics over attempted queries (substantive response or judged correct, not abstention).
+
+**Models used in ACK 2026**:
+- OCR: `LightOnOCR-1B-1025`
+- Generator: `Qwen3-4B-Instruct-2507` (shared across all 4 systems)
+- Embedding: `Qwen3-Embedding-0.6B` (1024-dim, shared across all 4 systems)
+- Reranker: `Qwen3-Reranker-0.6B` (PreHypo HOP edge scoring & retrieval rerank)
+- LLM Judge: `gpt-5.5-2026-04-23`
+
+PreHypo achieves the highest `J` (0.32), `J|Att` (0.59), and `PgM` (0.19), while its hallucination rate `H` (0.17) is higher than HopRAG (0.13) and Naive RAG (0.04), matching the findings reported in the ACK 2026 paper. Note that this repository also contains additional experimental utilities (MultiHop-RAG scripts, indexing ablation toggles, and paired bootstrap analysis scripts) added beyond the 4-page ACK 2026 conference paper.
 
 ---
 
@@ -148,11 +173,11 @@ python3 data/prepare_financebench.py --download-pdfs
 
 # MultiHop-RAG (plain text, no OCR)
 python3 data/prepare_multihoprag.py            # downloads corpus + full queries
-./run_multihoprag.sh all                       # index all 4 + benchmark (sample100)
+./run_multihoprag.sh all                       # index all 4 + benchmark (sample200)
 ./run_multihoprag.sh benchmark --queries full  # or the full 2556-query set
 ```
 
-`data/multihoprag_sample100_queries.json` (balanced 25×4) ships in the repo; the
+`data/multihoprag_sample200_queries.json` (balanced 50×4) ships in the repo; the
 full corpus and 2556-query set are regenerated by `prepare_multihoprag.py`. (The
 optional `--queries smoke` set needs a local mini-corpus not included in clones.)
 
@@ -184,7 +209,7 @@ Each ablation lives under its own corpus tag (e.g. `prehypo_full_no_chunk`) so i
 
 ## Key hyperparameters
 
-Full list in the paper appendix; the most important:
+Full list in `core/config.py`; key defaults used in ACK 2026:
 
 | Parameter | Value | Where |
 |---|---|---|
@@ -202,18 +227,19 @@ Full list in the paper appendix; the most important:
 
 ## What is intentionally **not** in this repository
 
-The system the paper analyzes does not include a reflective agent loop. An earlier draft of this work explored a five-stage Perception/Planning/Execution/Reflection/Refinement loop on top of the same indexing pipeline; in our final measurements the loop was net-negative on PreHypo itself and at best baseline-dependent across the four GraphRAG systems we tried. The paper reports the retrieval-only configuration and the code here mirrors that decision.
+The ACK 2026 PreHypo system does not include a reflective agent loop. An earlier draft of this work explored a five-stage Perception/Planning/Execution/Reflection/Refinement loop on top of the same indexing pipeline; in our final measurements the loop was net-negative on PreHypo itself and at best baseline-dependent across the four GraphRAG systems we tried. The ACK 2026 paper reports the retrieval-only configuration and the code here mirrors that decision.
 
 ---
 
 ## Citation
 
 ```bibtex
-@article{prehypo2026,
-  title   = {{PreHypo}: Indexing-Time Structure Preservation for Page-Grounded Financial QA},
-  author  = {Anonymous},
-  year    = {2026},
-  note    = {Under review}
+@inproceedings{sung2026prehypo,
+  title     = {{PreHypo}: Financial Document Question Answering with Two Types of Hypothetical Questions and a Preconstructed Chunk Graph},
+  author    = {Sung, Yeun Woo and Kim, GiYong and Kim, Chanwoo},
+  booktitle = {Proceedings of the Annual Conference of Korea Information Processing Society Conference (KIPS) 2026 (ACK 2026)},
+  year      = {2026},
+  note      = {Best Paper Award (우수논문상)}
 }
 ```
 

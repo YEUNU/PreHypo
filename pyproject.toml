@@ -1,7 +1,7 @@
 [project]
 name = "prehypo"
 version = "0.1.0"
-description = "Pre-built hypothetical-query graphs for page-grounded financial QA"
+description = "PreHypo: Financial Document Question Answering with Two Types of Hypothetical Questions and a Preconstructed Chunk Graph (KIPS ACK 2026)"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
